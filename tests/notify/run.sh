@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test lumen-notify, the notifications in desktop/. Runs Lumen on Xvfb and a
+# Test lumen-notify, the notifications in src/. Runs Lumen on Xvfb and a
 # session bus of its own.
 #
 #   tests/notify/run.sh [PREFIX]
@@ -346,7 +346,7 @@ if command -v picom >/dev/null; then
     sleep 1
     sed "0,/<enabled>no</s//<enabled>yes</
          s|<name>Clearlooks</name>|<name>Lumen-Mocha</name>|
-         s|<opacity>100<|<opacity>65<|" "$ROOT/data/rc.xml" >"$XDG_CONFIG_HOME/lumen/rc.xml"
+         s|<opacity>100<|<opacity>65<|" "${RCDIR:-$PREFIX/etc/xdg/openbox}/rc.xml" >"$XDG_CONFIG_HOME/lumen/rc.xml"
     "$PREFIX/bin/lumen-wm" --reconfigure
     item_get() {
         gdbus call --session -d org.kde.StatusNotifierWatcher -o /StatusNotifierWatcher \

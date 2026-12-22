@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
-"""lumen-notify [--dnd on|off|toggle]: Lumen's notifications, in the start menu's look.
+"""lumen-notify [--dnd|--previews on|off|toggle]: Lumen's notifications, in the start menu's look.
 
 Serves org.freedesktop.Notifications. Needs Python's GObject introspection and
 GTK 3, and X11; xprop and xdotool to go to a program's window. --dnd switches "do not disturb", when only critical ones show,
 and prints how it was left. A link in a body shows as what it leads to, as
-chats show it (lumen_link)."""
+chats show it (lumen_link). --previews off keeps links as they are, so that none is visited; they are by default."""
 import gettext, json, os, re, shutil, subprocess, sys, threading, warnings
 from urllib.parse import unquote
 
@@ -85,18 +85,28 @@ window.notify { background: transparent; }
 """
 
 
-def dnd():
+def switches():
     try:
         with open(STATE) as f:
-            return json.load(f).get("dnd") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+            kept = json.load(f)
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
-def set_dnd(on):
+def dnd():
+    return switches().get("dnd") is True
+
+
+def previews():
+    return switches().get("previews") is not False
+
+
+def switch(name, on):
+    kept = dict(switches(), **{name: on})
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE, "w") as f:
-        json.dump({"dnd": on}, f)
+        json.dump(kept, f)
 
 
 def one_paragraph(text):
@@ -761,7 +771,7 @@ class Server:
 
     def page(self, url):
         """What url leads to, if known; else None, and it is looked up."""
-        if not url:
+        if not url or not previews():            # read each time, as --dnd
             return None
         if url not in self.pages:
             self.pages[url] = PENDING
@@ -879,10 +889,12 @@ class Server:
 def main():
     args = sys.argv[1:]
     if args:
-        if len(args) != 2 or args[0] != "--dnd" or args[1] not in ("on", "off", "toggle"):
-            sys.exit("usage: lumen-notify [--dnd on|off|toggle]")
-        on = not dnd() if args[1] == "toggle" else args[1] == "on"
-        set_dnd(on)
+        if len(args) != 2 or args[0] not in ("--dnd", "--previews") or args[1] not in ("on", "off", "toggle"):
+            sys.exit("usage: lumen-notify [--dnd|--previews on|off|toggle]")
+        name = args[0][2:]
+        was = dnd() if name == "dnd" else previews()
+        on = not was if args[1] == "toggle" else args[1] == "on"
+        switch(name, on)
         print("on" if on else "off")
         return
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)

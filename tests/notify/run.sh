@@ -437,7 +437,7 @@ python3 -c 'import http.server, functools, sys
 h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
 s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
 print(s.server_port, flush=True)
-s.serve_forever()' "$WORK/site" >"$WORK/port" 2>/dev/null &
+s.serve_forever()' "$WORK/site" >"$WORK/port" 2>"$WORK/visits" &
 until_ test -s "$WORK/port"
 site=http://127.0.0.1:$(head -1 "$WORK/port")
 fresh
@@ -458,6 +458,21 @@ send Shared "look $site/page.html" 200 >/dev/null; sleep 1.5
 click_icon; until_ open_; sleep 0.5
 [ "$(pgeo HEIGHT)" -ge $((plain + 150)) ]; ok $? "the list shows it too"
 click_icon; until_ shut_
+
+# visiting links can be switched off
+away
+fresh
+[ "$(lumen-notify --previews off 2>>"$WORK/log")" = off ] && lumen-notify --dnd off >/dev/null
+r=$?
+x=$(send Unvisited "look $site/page.html?unvisited" 0); until_ shown Unvisited; sleep 1.5
+[ $r = 0 ] && ! grep -q unvisited "$WORK/visits" && [ "$(geo Unvisited HEIGHT)" -le $((low + 30)) ]
+ok $? "with previews off no link is visited, whatever else is switched"
+shut "$x" Unvisited
+[ "$(lumen-notify --previews toggle 2>>"$WORK/log")" = on ]
+r=$?
+x=$(send Visited "look $site/page.html?visited" 0); until_ shown Visited
+until_ grep -q '?visited' "$WORK/visits" && [ $r = 0 ]; ok $? "and switched on again they are"
+shut "$x" Visited
 
 ! grep -E 'Traceback|Error|Warning|theme:' "$WORK/log"; ok $? "with nothing to complain about"
 

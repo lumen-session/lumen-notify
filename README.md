@@ -2,6 +2,9 @@
 
 lumen-notify: the notification daemon.
 
+A link in a notification is visited to show what it leads to. `lumen-notify --previews off` stops that
+(`on` or `toggle` to get it back); `--dnd` switches "do not disturb".
+
 Part of [Lumen](https://github.com/lumen-session/lumen-session). Split out of `madkoding/lumen-wm`, with its history.
 
 ## Build

@@ -389,7 +389,7 @@ else
 fi
 
 timeout 10 lumen-notify >"$WORK/second" 2>&1
-[ $? = 1 ] && [ -s "$WORK/second" ]; ok $? "a second daemon exits 1 and says why"
+[ $? = 69 ] && [ -s "$WORK/second" ]; ok $? "a second daemon exits 69 and says why"
 
 # HTML in a notification
 python3 "$ROOT/tests/notify/markup_test.py" "$PREFIX/share/lumen-wm" >"$WORK/markup" 2>&1

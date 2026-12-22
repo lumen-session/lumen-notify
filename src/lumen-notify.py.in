@@ -905,7 +905,8 @@ def main():
     reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
                           GLib.Variant("(su)", (NAME, 4)), None, Gio.DBusCallFlags.NONE, -1, None)   # 4: do not queue
     if reply.unpack()[0] != 1:
-        sys.exit("lumen-notify: another program already shows the notifications")
+        print("lumen-notify: another program already shows the notifications", file=sys.stderr)
+        sys.exit(69)                    # EX_UNAVAILABLE: lumen-keep does not try again
     Gtk.main()
 
 

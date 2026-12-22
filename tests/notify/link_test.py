@@ -39,6 +39,12 @@ class Links(unittest.TestCase):
         self.assertEqual(without(markup, "https://x.org/a?b=1&c=2"), "mira esto jaja")
         self.assertEqual(without(clean("https://x.org/")[0], "https://x.org/"), "")
 
+    def test_what_only_looks_like_a_link_is_none_and_no_error(self):
+        self.assertEqual(bare("see http://[ and https://a.org/1"), ["https://a.org/1"])
+        self.assertEqual(links('<a href="http://[">x</a> http://['), [])
+        self.assertEqual(clean('<a href="http://[">x</a> <img src="http://[" alt="p">')[0], "x 📷 p")
+        self.assertFalse(followable("http://["))
+
 
 class Pages(unittest.TestCase):
     def test_open_graph_first(self):
@@ -54,6 +60,10 @@ class Pages(unittest.TestCase):
 
     def test_a_page_with_no_title_tells_nothing(self):
         self.assertIsNone(parse("<p>nothing</p>", "https://a.org/"))
+
+    def test_a_picture_that_is_no_address_is_left_out(self):
+        self.assertIsNone(parse('<title>t</title><meta property="og:image" content="http://[">',
+                                "https://a.org/")["image"])
 
     def test_long_texts_are_cut(self):
         page = parse('<meta property="og:title" content="%s">' % ("word " * 100), "https://a.org/")

@@ -16,6 +16,14 @@ URL = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 TRAILING = ".,;:!?)]}>»…"
 
 
+def split(url):
+    """urlparse, but for what a sender wrote: what is no address ("http://[") comes out empty."""
+    try:
+        return urlparse(url)
+    except ValueError:
+        return urlparse("")
+
+
 def bare(text):
     """The links written in a text, in order, without what ends the sentence."""
     found = []
@@ -23,7 +31,7 @@ def bare(text):
         url = m.group(0)
         while url and url[-1] in TRAILING and not (url[-1] == ")" and url.count("(") >= url.count(")")):
             url = url[:-1]
-        if urlparse(url).netloc:
+        if split(url).netloc:
             found.append(url)
     return found
 
@@ -53,7 +61,7 @@ def _public(host):
 
 
 def followable(url):
-    u = urlparse(url)
+    u = split(url)
     return u.scheme in ("http", "https") and bool(u.hostname) and _public(u.hostname)
 
 
@@ -133,7 +141,7 @@ def parse(html, url):
     return {"url": url, "site": _text(site.removeprefix("www."), 60), "title": title,
             "description": _text(m.get("og:description") or m.get("twitter:description") or m.get("description"),
                                  300),
-            "image": urljoin(url, image) if image else None}
+            "image": urljoin(url, image) if image and any(split(image)) else None}
 
 
 def _decode(data, charset):

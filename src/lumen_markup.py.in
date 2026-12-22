@@ -4,9 +4,9 @@ file nor inside the text is only named."""
 import base64, os, re
 from html import escape
 from html.parser import HTMLParser
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
-from lumen_link import bare
+from lumen_link import bare, split
 
 KEPT = {"b": "b", "strong": "b", "i": "i", "em": "i", "u": "u"}
 BLOCKS = {"br", "p", "div", "li", "tr", "ul", "ol", "table", "blockquote", "pre", "hr", "h1", "h2", "h3", "h4", "h5",
@@ -52,10 +52,10 @@ class _Reader(HTMLParser):
             self.out.append("\n")
         elif tag == "a":
             self.link = len(self.out), a.get("href", "")
-            if urlparse(a.get("href", "")).scheme in ("http", "https"):
+            if split(a.get("href", "")).scheme in ("http", "https"):
                 self.links.append(a["href"])
         elif tag == "img":
-            url = urlparse(a.get("src", ""))
+            url = split(a.get("src", ""))
             path = unquote(url.path)
             data = inline(a.get("src", ""))
             if data:
@@ -90,7 +90,7 @@ class _Reader(HTMLParser):
             start, href = self.link
             text = "".join(self.out[start:]).strip()
             # a web app's first line says where it is from, which its name already does
-            if not "".join(self.out[:start]).strip() and text == urlparse(href).netloc:
+            if not "".join(self.out[:start]).strip() and text == split(href).netloc:
                 del self.out[start:]
                 if self.links and self.links[-1] == href:
                     self.links.pop()

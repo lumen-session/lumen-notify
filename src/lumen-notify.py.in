@@ -6,7 +6,7 @@ GTK 3, and X11; xprop and xdotool to go to a program's window. --dnd switches "d
 and prints how it was left. A link in a body shows as what it leads to, as
 chats show it (lumen_link)."""
 import gettext, json, os, re, shutil, subprocess, sys, threading, warnings
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 import cairo
 import gi
@@ -198,7 +198,7 @@ def picture(app_icon, hints):
         if not isinstance(name, str) or not name:
             continue
         if name.startswith("file://"):
-            name = unquote(urlparse(name).path)
+            name = unquote(lumen_link.split(name).path)
         try:
             if os.path.isabs(name):
                 return GdkPixbuf.Pixbuf.new_from_file_at_scale(name, ICON, ICON, True)

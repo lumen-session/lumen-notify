@@ -120,6 +120,10 @@ until_ shown Long; sleep 0.5
 [ "$(geo Long WIDTH)" = 404 ] && [ "$(geo Long HEIGHT)" -lt 260 ]; ok $? "long text keeps the card small"
 call CloseNotification "$f" >/dev/null
 
+x=$(send "Broken link" "see http://[ <a href=\"http://[\">this</a>" 0 "" "" 0 "file://[")
+[ -n "$x" ] && until_ shown "Broken link"; ok $? "what only looks like a link loses no notification"
+call CloseNotification "$x" >/dev/null
+
 away() { xdotool mousemove 5 500; }
 over() { xdotool mousemove $(($(geo "$1" X) + 200)) $(($(geo "$1" Y) + $(geo "$1" HEIGHT) / 2)); }
 

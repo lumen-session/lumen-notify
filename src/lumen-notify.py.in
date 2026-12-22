@@ -170,6 +170,9 @@ def link_preview(page, opened):
         if text:
             w = label(css, lines)
             w.set_text(text)
+            if lines == 1:                     # the site: the end of a host says whose it is
+                w.set_line_wrap(False)
+                w.set_ellipsize(Pango.EllipsizeMode.START)
             w.show()
             column.pack_start(w, False, False, 0)
     click = Gtk.EventBox(tooltip_text=page["url"])

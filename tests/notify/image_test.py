@@ -46,4 +46,14 @@ class Pictures(unittest.TestCase):
             self.assertLess(peak() - before, 80)
 
 
+class Preview(unittest.TestCase):
+    def test_the_site_of_a_link_is_cut_at_its_start(self):
+        """The end of a host is what says whose it is."""
+        box = notify.link_preview({"url": "https://a.org/", "site": "a.org", "title": "t", "description": ""},
+                                  lambda: None)
+        site = box.get_child().get_children()[0]
+        self.assertEqual((site.get_text(), site.get_ellipsize(), site.get_line_wrap()),
+                         ("a.org", notify.Pango.EllipsizeMode.START, False))
+
+
 unittest.main()

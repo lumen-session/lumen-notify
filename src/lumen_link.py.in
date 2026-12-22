@@ -158,8 +158,15 @@ def _text(s, most):
     return s if len(s) <= most else s[:most - 1].rstrip() + "…"
 
 
+def _site(url, most=60):
+    """The host of url, which the page has no say in; cut at its start, its end says whose it is."""
+    host = (split(url).hostname or "").removeprefix("www.")
+    return host if len(host) <= most else "…" + host[1 - most:]
+
+
 def parse(html, url):
-    """{"url", "site", "title", "description", "image"} of a page, from its HTML; None with no title."""
+    """{"url", "site", "title", "description", "image"} of a page, from its HTML; None with no title. The site is
+    that of url, not the name the page gives itself, which could be anybody's."""
     head = _Head()
     try:
         head.feed(html)
@@ -172,8 +179,7 @@ def parse(html, url):
         return None
     image = m.get("og:image:secure_url") or m.get("og:image") or m.get("og:image:url") or \
         m.get("twitter:image") or m.get("twitter:image:src")
-    site = m.get("og:site_name") or urlparse(url).hostname or ""
-    return {"url": url, "site": _text(site.removeprefix("www."), 60), "title": title,
+    return {"url": url, "site": _site(url), "title": title,
             "description": _text(m.get("og:description") or m.get("twitter:description") or m.get("description"),
                                  300),
             "image": urljoin(url, image) if image and any(split(image)) else None}
@@ -202,6 +208,8 @@ def preview(url):
     if not page:
         return None
     page["url"] = url
+    if _site(url) != page["site"]:      # redirected: what the link says and where it was read from
+        page["site"] = _site(url, 28) + " → " + _site(where, 28)
     page["picture"] = None
     if page["image"]:
         shot = _get(page["image"], PICTURE, "image/*")

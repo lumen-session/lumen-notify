@@ -50,7 +50,7 @@ class Links(unittest.TestCase):
 class Pages(unittest.TestCase):
     def test_open_graph_first(self):
         page = parse(PAGE, "https://www.example.com/news/1")
-        self.assertEqual(page, {"url": "https://www.example.com/news/1", "site": "Example News",
+        self.assertEqual(page, {"url": "https://www.example.com/news/1", "site": "example.com",
                                 "title": "A big story", "description": "What happened & why.",
                                 "image": "https://www.example.com/pic.png"})
 
@@ -65,6 +65,15 @@ class Pages(unittest.TestCase):
     def test_a_picture_that_is_no_address_is_left_out(self):
         self.assertIsNone(parse('<title>t</title><meta property="og:image" content="http://[">',
                                 "https://a.org/")["image"])
+
+    def test_a_page_cannot_say_it_is_another_site(self):
+        page = parse('<title>t</title><meta property="og:site_name" content="paypal.com">', "https://evil.example/x")
+        self.assertEqual(page["site"], "evil.example")
+
+    def test_a_long_host_keeps_its_end(self):
+        site = parse("<title>t</title>", "https://paypal.com.%sevil.example/" % ("a." * 40))["site"]
+        self.assertLessEqual(len(site), 60)
+        self.assertTrue(site.endswith("evil.example"), site)
 
     def test_long_texts_are_cut(self):
         page = parse('<meta property="og:title" content="%s">' % ("word " * 100), "https://a.org/")
@@ -85,6 +94,7 @@ class Handler(BaseHTTPRequestHandler):
             "/pic.png": (PNG, "image/png", 200, None),
             "/file.zip": (b"PK", "application/zip", 200, None),
             "/away": (b"", "text/html", 302, "http://127.0.0.2:9/page"),
+            "/hop": (b"", "text/html", 302, "http://localhost:%d/page" % self.server.server_port),
         }.get(self.path, (b"no", "text/plain", 404, None))
         self.send_response(code)
         self.send_header("Content-Type", kind)
@@ -122,6 +132,11 @@ class Reading(unittest.TestCase):
         page = preview(self.base + "/page")
         self.assertEqual((page["title"], page["image"], page["picture"]),
                          ("A big story", self.base + "/pic.png", PNG))
+
+    def test_a_redirect_shows_both_the_site_of_the_link_and_where_it_ends(self):
+        os.environ["LUMEN_LINK_ALLOW"] = "127.0.0.1 localhost"
+        self.assertEqual(preview(self.base + "/hop")["site"], "127.0.0.1 → localhost")
+        self.assertEqual(preview(self.base + "/page")["site"], "127.0.0.1")
 
     def test_what_is_not_a_page_tells_nothing(self):
         self.assertIsNone(preview(self.base + "/file.zip"))

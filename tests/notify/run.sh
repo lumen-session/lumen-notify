@@ -120,6 +120,10 @@ until_ shown Long; sleep 0.5
 [ "$(geo Long WIDTH)" = 404 ] && [ "$(geo Long HEIGHT)" -lt 260 ]; ok $? "long text keeps the card small"
 call CloseNotification "$f" >/dev/null
 
+x=$(send "Broken link" "see http://[ <a href=\"http://[\">this</a>" 0 "" "" 0 "file://[")
+[ -n "$x" ] && until_ shown "Broken link"; ok $? "what only looks like a link loses no notification"
+call CloseNotification "$x" >/dev/null
+
 away() { xdotool mousemove 5 500; }
 over() { xdotool mousemove $(($(geo "$1" X) + 200)) $(($(geo "$1" Y) + $(geo "$1" HEIGHT) / 2)); }
 
@@ -385,7 +389,7 @@ else
 fi
 
 timeout 10 lumen-notify >"$WORK/second" 2>&1
-[ $? = 1 ] && [ -s "$WORK/second" ]; ok $? "a second daemon exits 1 and says why"
+[ $? = 69 ] && [ -s "$WORK/second" ]; ok $? "a second daemon exits 69 and says why"
 
 # HTML in a notification
 python3 "$ROOT/tests/notify/markup_test.py" "$PREFIX/share/lumen-wm" >"$WORK/markup" 2>&1
@@ -415,6 +419,9 @@ click_icon; until_ open_; sleep 0.5
 [ "$(pgeo HEIGHT)" -ge $((plain + 80)) ]; ok $? "the list shows it too"
 click_icon; until_ shut_
 
+python3 "$ROOT/tests/notify/image_test.py" "$PREFIX/bin" >"$WORK/images" 2>&1
+r=$?; [ $r = 0 ] || cat "$WORK/images"; ok $r "a picture that would fill the memory is left out"
+
 # a link shows what it leads to
 python3 "$ROOT/tests/notify/link_test.py" "$PREFIX/share/lumen-wm" >"$WORK/links" 2>&1
 r=$?; [ $r = 0 ] || cat "$WORK/links"; ok $r "links are found and their pages read"
@@ -430,7 +437,7 @@ python3 -c 'import http.server, functools, sys
 h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
 s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
 print(s.server_port, flush=True)
-s.serve_forever()' "$WORK/site" >"$WORK/port" 2>/dev/null &
+s.serve_forever()' "$WORK/site" >"$WORK/port" 2>"$WORK/visits" &
 until_ test -s "$WORK/port"
 site=http://127.0.0.1:$(head -1 "$WORK/port")
 fresh
@@ -451,6 +458,21 @@ send Shared "look $site/page.html" 200 >/dev/null; sleep 1.5
 click_icon; until_ open_; sleep 0.5
 [ "$(pgeo HEIGHT)" -ge $((plain + 150)) ]; ok $? "the list shows it too"
 click_icon; until_ shut_
+
+# visiting links can be switched off
+away
+fresh
+[ "$(lumen-notify --previews off 2>>"$WORK/log")" = off ] && lumen-notify --dnd off >/dev/null
+r=$?
+x=$(send Unvisited "look $site/page.html?unvisited" 0); until_ shown Unvisited; sleep 1.5
+[ $r = 0 ] && ! grep -q unvisited "$WORK/visits" && [ "$(geo Unvisited HEIGHT)" -le $((low + 30)) ]
+ok $? "with previews off no link is visited, whatever else is switched"
+shut "$x" Unvisited
+[ "$(lumen-notify --previews toggle 2>>"$WORK/log")" = on ]
+r=$?
+x=$(send Visited "look $site/page.html?visited" 0); until_ shown Visited
+until_ grep -q '?visited' "$WORK/visits" && [ $r = 0 ]; ok $? "and switched on again they are"
+shut "$x" Visited
 
 ! grep -E 'Traceback|Error|Warning|theme:' "$WORK/log"; ok $? "with nothing to complain about"
 

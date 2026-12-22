@@ -1,12 +1,12 @@
 #!/usr/bin/python3 -I
-"""lumen-notify [--dnd on|off|toggle]: Lumen's notifications, in the start menu's look.
+"""lumen-notify [--dnd|--previews on|off|toggle]: Lumen's notifications, in the start menu's look.
 
 Serves org.freedesktop.Notifications. Needs Python's GObject introspection and
 GTK 3, and X11; xprop and xdotool to go to a program's window. --dnd switches "do not disturb", when only critical ones show,
 and prints how it was left. A link in a body shows as what it leads to, as
-chats show it (lumen_link)."""
+chats show it (lumen_link). --previews off keeps links as they are, so that none is visited; they are by default."""
 import gettext, json, os, re, shutil, subprocess, sys, threading, warnings
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 import cairo
 import gi
@@ -39,6 +39,7 @@ KEPT, LIST = 50, 420     # notifications remembered; the list's height before it
 FOLLOW = 400        # ms a program has to bring up its own window after a click
 PAGES = 100         # links whose previews are remembered
 PENDING = object()  # a link being read
+PIXELS = 40_000_000  # the largest picture unpacked (160 MB): a few KB of PNG can claim gigabytes
 
 IFACE = """<node><interface name="org.freedesktop.Notifications">
 <method name="Notify">
@@ -84,23 +85,58 @@ window.notify { background: transparent; }
 """
 
 
-def dnd():
+def switches():
     try:
         with open(STATE) as f:
-            return json.load(f).get("dnd") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+            kept = json.load(f)
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
-def set_dnd(on):
+def dnd():
+    return switches().get("dnd") is True
+
+
+def previews():
+    return switches().get("previews") is not False
+
+
+def switch(name, on):
+    kept = dict(switches(), **{name: on})
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE, "w") as f:
-        json.dump({"dnd": on}, f)
+        json.dump(kept, f)
 
 
 def one_paragraph(text):
     """Line breaks that stay breaks, in one paragraph: a label limits the lines of each paragraph, not of all."""
     return "\u2028".join(text.strip().splitlines())
+
+
+def too_large(path):
+    """Whether the file's header tells of more than PIXELS."""
+    __, width, height = GdkPixbuf.Pixbuf.get_file_info(path)
+    return width * height > PIXELS
+
+
+def unpacked(data):
+    """The pixbuf of a picture's bytes, or None if it is more than PIXELS. It is fed in pieces, to stop at the size."""
+    loader, large = GdkPixbuf.PixbufLoader(), []
+
+    def size(__, width, height):
+        if width * height > PIXELS:
+            large.append(True)
+            loader.set_size(0, 0)       # so that no room is made for it
+    loader.connect("size-prepared", size)
+    try:
+        for start in range(0, len(data), 4096):
+            if large:
+                break
+            loader.write(data[start:start + 4096])
+    finally:
+        loader.close()
+    return None if large else loader.get_pixbuf()
 
 
 def thumbnail(images):
@@ -109,13 +145,12 @@ def thumbnail(images):
         return None
     try:
         if isinstance(images[0], str):
+            if too_large(images[0]):
+                return None
             return GdkPixbuf.Pixbuf.new_from_file_at_scale(images[0], WIDTH - 30, PREVIEW, True)
-        loader = GdkPixbuf.PixbufLoader()
-        try:
-            loader.write(images[0])
-        finally:
-            loader.close()
-        full = loader.get_pixbuf()
+        full = unpacked(images[0])
+        if full is None:
+            return None
         k = min(1, (WIDTH - 30) / full.get_width(), PREVIEW / full.get_height())
         return full.scale_simple(max(1, round(full.get_width() * k)), max(1, round(full.get_height() * k)),
                                  GdkPixbuf.InterpType.BILINEAR)
@@ -135,6 +170,9 @@ def link_preview(page, opened):
         if text:
             w = label(css, lines)
             w.set_text(text)
+            if lines == 1:                     # the site: the end of a host says whose it is
+                w.set_line_wrap(False)
+                w.set_ellipsize(Pango.EllipsizeMode.START)
             w.show()
             column.pack_start(w, False, False, 0)
     click = Gtk.EventBox(tooltip_text=page["url"])
@@ -198,9 +236,9 @@ def picture(app_icon, hints):
         if not isinstance(name, str) or not name:
             continue
         if name.startswith("file://"):
-            name = unquote(urlparse(name).path)
+            name = unquote(lumen_link.split(name).path)
         try:
-            if os.path.isabs(name):
+            if os.path.isabs(name) and not too_large(name):
                 return GdkPixbuf.Pixbuf.new_from_file_at_scale(name, ICON, ICON, True)
             if theme_.has_icon(name):
                 return scaled(theme_.load_icon(name, ICON, Gtk.IconLookupFlags.FORCE_SIZE))
@@ -736,7 +774,7 @@ class Server:
 
     def page(self, url):
         """What url leads to, if known; else None, and it is looked up."""
-        if not url:
+        if not url or not previews():            # read each time, as --dnd
             return None
         if url not in self.pages:
             self.pages[url] = PENDING
@@ -854,10 +892,12 @@ class Server:
 def main():
     args = sys.argv[1:]
     if args:
-        if len(args) != 2 or args[0] != "--dnd" or args[1] not in ("on", "off", "toggle"):
-            sys.exit("usage: lumen-notify [--dnd on|off|toggle]")
-        on = not dnd() if args[1] == "toggle" else args[1] == "on"
-        set_dnd(on)
+        if len(args) != 2 or args[0] not in ("--dnd", "--previews") or args[1] not in ("on", "off", "toggle"):
+            sys.exit("usage: lumen-notify [--dnd|--previews on|off|toggle]")
+        name = args[0][2:]
+        was = dnd() if name == "dnd" else previews()
+        on = not was if args[1] == "toggle" else args[1] == "on"
+        switch(name, on)
         print("on" if on else "off")
         return
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -865,7 +905,8 @@ def main():
     reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
                           GLib.Variant("(su)", (NAME, 4)), None, Gio.DBusCallFlags.NONE, -1, None)   # 4: do not queue
     if reply.unpack()[0] != 1:
-        sys.exit("lumen-notify: another program already shows the notifications")
+        print("lumen-notify: another program already shows the notifications", file=sys.stderr)
+        sys.exit(69)                    # EX_UNAVAILABLE: lumen-keep does not try again
     Gtk.main()
 
 

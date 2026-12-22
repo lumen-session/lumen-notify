@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """The links of a notification and what their pages say of themselves; nothing here goes to the internet."""
-import os, sys, threading, unittest
+import os, socket, sys, threading, unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, sys.argv.pop(1))
@@ -72,6 +73,12 @@ class Pages(unittest.TestCase):
 
 
 class Handler(BaseHTTPRequestHandler):
+    seen = []       # the paths asked for, and the bytes that were no request
+
+    def parse_request(self):
+        self.seen.append(self.raw_requestline)
+        return super().parse_request()
+
     def do_GET(self):
         body, kind, code, where = {
             "/page": (PAGE.encode(), "text/html; charset=utf-8", 200, None),
@@ -119,6 +126,31 @@ class Reading(unittest.TestCase):
     def test_what_is_not_a_page_tells_nothing(self):
         self.assertIsNone(preview(self.base + "/file.zip"))
         self.assertIsNone(preview(self.base + "/missing"))
+
+    def answering(self, *answers):
+        """getaddrinfo, where rebind.test is each of answers in turn and then the last one."""
+        real, left = socket.getaddrinfo, list(answers)
+
+        def fake(host, port, *args, **kwargs):
+            if host == "rebind.test":
+                host = left.pop(0) if len(left) > 1 else left[0]
+            return real(host, port, *args, **kwargs)
+        return mock.patch("socket.getaddrinfo", fake)
+
+    def test_a_name_that_changes_its_address_is_not_followed(self):
+        seen = len(Handler.seen)
+        url = "http://rebind.test:%d/page" % self.server.server_port
+        for scheme in (url, url.replace("http:", "https:")):
+            with self.answering("93.184.216.34", "127.0.0.1"):
+                os.environ["LUMEN_LINK_ALLOW"] = ""
+                self.assertIsNone(preview(scheme))
+        self.assertEqual(len(Handler.seen), seen)
+
+    def test_a_name_is_reached_at_the_address_that_was_looked_at(self):
+        os.environ["LUMEN_LINK_ALLOW"] = "rebind.test"
+        with self.answering("127.0.0.1"):
+            page = preview("http://rebind.test:%d/page" % self.server.server_port)
+        self.assertEqual(page["title"], "A big story")
 
     def test_a_redirect_is_checked_too(self):
         self.assertIsNone(preview(self.base + "/away"))

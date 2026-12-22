@@ -4,7 +4,7 @@ it, its title and description) and its picture, as chats show a link.
 Only http and https, only to hosts on the internet: a link that leads to this
 machine or its network is not followed (LUMEN_LINK_ALLOW names hosts that are,
 space-separated). Pages are read up to PAGE bytes, pictures up to PICTURE."""
-import ipaddress, os, re, socket, urllib.error, urllib.request
+import http.client, ipaddress, os, re, socket, urllib.error, urllib.request
 from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
@@ -45,24 +45,23 @@ def without(markup, url):
     return re.sub(r"[ \t]*\n\s*", "\n", markup).strip()
 
 
-def _public(host):
-    allowed = os.environ.get("LUMEN_LINK_ALLOW", "").split()
-    if host in allowed:
-        return True
+def _addresses(host):
+    """The addresses of a host that may be read; none if one of them is not on the internet."""
     try:
-        addresses = {a[4][0] for a in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)}
+        addresses = [a[4][0] for a in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)]
     except (OSError, UnicodeError):
-        return False
-    for a in addresses:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        if not ip.is_global or ip.is_multicast:
-            return False
-    return bool(addresses)
+        return []
+    if host not in os.environ.get("LUMEN_LINK_ALLOW", "").split():
+        for a in addresses:
+            ip = ipaddress.ip_address(a.split("%")[0])
+            if not ip.is_global or ip.is_multicast:
+                return []
+    return addresses
 
 
 def followable(url):
     u = split(url)
-    return u.scheme in ("http", "https") and bool(u.hostname) and _public(u.hostname)
+    return u.scheme in ("http", "https") and bool(u.hostname) and bool(_addresses(u.hostname))
 
 
 class _Guard(urllib.request.HTTPRedirectHandler):
@@ -74,7 +73,43 @@ class _Guard(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = urllib.request.build_opener(_Guard)
+def _connect(address, timeout, source_address=None):
+    """A connection to an address that was looked at: a name asked for again may answer with another (DNS
+    rebinding)."""
+    host, port = address
+    error = OSError("not followed: " + host)
+    for ip in _addresses(host):
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError as e:
+            error = e
+    raise error
+
+
+class _HTTP(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+class _HTTPS(http.client.HTTPSConnection):       # the certificate is still checked against the name
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+# through a proxy it is the proxy that looks names up, and it may well be on this machine
+class _Direct(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(http.client.HTTPConnection if req.has_proxy() else _HTTP, req)
+
+
+class _DirectTLS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(http.client.HTTPSConnection if req._tunnel_host else _HTTPS, req, context=self._context)
+
+
+_opener = urllib.request.build_opener(_Guard, _Direct, _DirectTLS)
 
 
 def _get(url, limit, accept):

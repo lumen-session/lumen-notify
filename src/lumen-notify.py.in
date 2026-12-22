@@ -39,6 +39,7 @@ KEPT, LIST = 50, 420     # notifications remembered; the list's height before it
 FOLLOW = 400        # ms a program has to bring up its own window after a click
 PAGES = 100         # links whose previews are remembered
 PENDING = object()  # a link being read
+PIXELS = 40_000_000  # the largest picture unpacked (160 MB): a few KB of PNG can claim gigabytes
 
 IFACE = """<node><interface name="org.freedesktop.Notifications">
 <method name="Notify">
@@ -103,19 +104,43 @@ def one_paragraph(text):
     return "\u2028".join(text.strip().splitlines())
 
 
+def too_large(path):
+    """Whether the file's header tells of more than PIXELS."""
+    __, width, height = GdkPixbuf.Pixbuf.get_file_info(path)
+    return width * height > PIXELS
+
+
+def unpacked(data):
+    """The pixbuf of a picture's bytes, or None if it is more than PIXELS. It is fed in pieces, to stop at the size."""
+    loader, large = GdkPixbuf.PixbufLoader(), []
+
+    def size(__, width, height):
+        if width * height > PIXELS:
+            large.append(True)
+            loader.set_size(0, 0)       # so that no room is made for it
+    loader.connect("size-prepared", size)
+    try:
+        for start in range(0, len(data), 4096):
+            if large:
+                break
+            loader.write(data[start:start + 4096])
+    finally:
+        loader.close()
+    return None if large else loader.get_pixbuf()
+
+
 def thumbnail(images):
     """The first picture a body carried, no wider than the card's text nor taller than PREVIEW."""
     if not images:
         return None
     try:
         if isinstance(images[0], str):
+            if too_large(images[0]):
+                return None
             return GdkPixbuf.Pixbuf.new_from_file_at_scale(images[0], WIDTH - 30, PREVIEW, True)
-        loader = GdkPixbuf.PixbufLoader()
-        try:
-            loader.write(images[0])
-        finally:
-            loader.close()
-        full = loader.get_pixbuf()
+        full = unpacked(images[0])
+        if full is None:
+            return None
         k = min(1, (WIDTH - 30) / full.get_width(), PREVIEW / full.get_height())
         return full.scale_simple(max(1, round(full.get_width() * k)), max(1, round(full.get_height() * k)),
                                  GdkPixbuf.InterpType.BILINEAR)
@@ -200,7 +225,7 @@ def picture(app_icon, hints):
         if name.startswith("file://"):
             name = unquote(lumen_link.split(name).path)
         try:
-            if os.path.isabs(name):
+            if os.path.isabs(name) and not too_large(name):
                 return GdkPixbuf.Pixbuf.new_from_file_at_scale(name, ICON, ICON, True)
             if theme_.has_icon(name):
                 return scaled(theme_.load_icon(name, ICON, Gtk.IconLookupFlags.FORCE_SIZE))

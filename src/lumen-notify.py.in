@@ -17,6 +17,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 sys.path.insert(0, "@pkgdatadir@")
 import lumen_link
+from lumen_busy import pressed
 from lumen_markup import clean, links
 from lumen_theme import theme
 from lumen_tray import TrayItem
@@ -61,7 +62,8 @@ CSS = """
 window.notify { background: transparent; }
 .notify .card { background: %(glass)s; color: %(fg)s; border: 1px solid %(border)s; border-radius: 16px;
   box-shadow: 0 2px 8px rgba(0,0,0,.45); margin: 22px 22px 10px; padding: 12px 14px 14px; }
-.notify label { color: %(fg)s; text-shadow: none; }
+.notify label { color: %(fg)s; text-shadow: %(shade)s; }
+.notify image { -gtk-icon-shadow: %(shade)s; }
 .notify .dim { opacity: .6; font-size: 90%%; }
 .notify .summary { font-weight: bold; }
 .notify button { background: none; border: none; box-shadow: none; color: %(fg)s; border-radius: 10px;
@@ -76,8 +78,8 @@ window.notify { background: transparent; }
 .notify .link:hover { background: alpha(%(fg)s,.12); }
 .notify .link image { margin-bottom: 4px; }
 .notify .action { background: alpha(%(fg)s,.07); padding: 5px 8px; margin-top: 6px; }
-.notify .action:hover { background: %(accent)s; }
-.notify .action:hover label { color: %(on)s; }
+.notify .action:hover { background-color: %(accent)s; color: %(on)s; }
+.notify .action:hover label { color: %(on)s; text-shadow: none; }
 .notify progressbar trough { min-height: 3px; background: alpha(%(fg)s,.12); border: none; border-radius: 2px;
   box-shadow: none; }
 .notify progressbar progress { min-height: 3px; background: %(accent)s; border: none; border-radius: 2px;
@@ -811,7 +813,7 @@ class Server:
         """The theme and the taskbar's opacity of this moment."""
         colours = theme()
         colours["glass"] = "alpha(%s,%.2f)" % (colours["bg"], see_through())
-        self.css.load_from_data((CSS % colours).encode())
+        self.css.load_from_data((CSS % colours + pressed(".notify")).encode())
 
     def changed(self):
         n = len(self.history)
@@ -826,14 +828,12 @@ class Server:
             self.center.shut()
             return
         self.style()
-        for nid in list(self.cards):
-            self.close(nid, EXPIRED)
+        self.close_all(list(self.cards), EXPIRED)
         self.center = self.center or Center(self)
         self.center.open()
 
     def clear(self):
-        for nid in list(self.history):
-            self.close(nid, DISMISSED)
+        self.close_all(list(self.history), DISMISSED)
 
     def invoke(self, nid, key):
         self.bus.emit_signal(None, PATH, NAME, "ActionInvoked", GLib.Variant("(us)", (nid, key)))
@@ -874,15 +874,28 @@ class Server:
             bottom = y + MARGIN - GAP
 
     def close(self, nid, reason):
-        held = self.held(nid)
-        if reason != EXPIRED and self.history.pop(nid, None):     # seen: not pending any more
+        self.close_all([nid], reason)
+
+    def close_all(self, nids, reason):
+        """The list is made again and the cards are moved once, after the last: with many, each time is felt."""
+        seen, cards, told = False, [], []
+        for nid in nids:
+            held = self.held(nid)
+            if reason != EXPIRED and self.history.pop(nid, None):     # seen: not pending any more
+                seen = True
+            card = self.cards.pop(nid, None)
+            if card:
+                cards.append(card)
+            if (card or held) and not (held and reason == EXPIRED):
+                told.append(nid)
+        if seen:
             self.changed()
-        card = self.cards.pop(nid, None)
-        if card:
+        for card in cards:
             card.stop()
             card.destroy()
+        if cards:
             self.restack()
-        if (card or held) and not (held and reason == EXPIRED):
+        for nid in told:
             self.closed(nid, reason)
 
     def closed(self, nid, reason):

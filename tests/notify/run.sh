@@ -422,6 +422,9 @@ click_icon; until_ shut_
 python3 "$ROOT/tests/notify/image_test.py" "$PREFIX/bin" >"$WORK/images" 2>&1
 r=$?; [ $r = 0 ] || cat "$WORK/images"; ok $r "a picture that would fill the memory is left out"
 
+python3 "$ROOT/tests/notify/list_test.py" "$PREFIX/bin" >"$WORK/list" 2>&1
+r=$?; [ $r = 0 ] || cat "$WORK/list"; ok $r "many are cleared at once, and buttons look pressed"
+
 # a link shows what it leads to
 python3 "$ROOT/tests/notify/link_test.py" "$PREFIX/share/lumen-wm" >"$WORK/links" 2>&1
 r=$?; [ $r = 0 ] || cat "$WORK/links"; ok $r "links are found and their pages read"
